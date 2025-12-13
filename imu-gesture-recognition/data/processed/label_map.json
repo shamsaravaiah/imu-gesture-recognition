@@ -1,0 +1,16 @@
+{
+  "class_to_index": {
+    "CIRCLE": 0,
+    "PUNCH": 1,
+    "SHAKE": 2,
+    "SWIPE_LEFT": 3,
+    "SWIPE_RIGHT": 4
+  },
+  "index_to_class": {
+    "0": "CIRCLE",
+    "1": "PUNCH",
+    "2": "SHAKE",
+    "3": "SWIPE_LEFT",
+    "4": "SWIPE_RIGHT"
+  }
+}
