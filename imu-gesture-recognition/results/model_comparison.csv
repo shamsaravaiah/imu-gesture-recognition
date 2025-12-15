@@ -1,0 +1,4 @@
+Model,Size (KB),Test Accuracy,Avg Latency (ms)
+Keras (.h5),164.52,1.0,4.0747
+TFLite Float,43.92,1.0,0.0079
+TFLite INT8,21.28,1.0,0.0048
