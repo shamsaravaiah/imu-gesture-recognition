@@ -1,0 +1,182 @@
+# SafeMotion Edge — master configuration
+# All paths are relative to project root unless noted
+
+project:
+  name: safemotion-edge
+  version: "1.0.0"
+  seed: 42
+
+# ──────────────────────────────────────────────
+# Data
+# ──────────────────────────────────────────────
+data:
+  root: "/Users/sham_sara/Desktop/data-set-IMU-project"
+
+  pamap2:
+    path: "PMAP/pamap2+physical+activity+monitoring/PAMAP2_Dataset/Protocol"
+    sampling_rate_hz: 100
+    # activity IDs to keep (drop transient 0)
+    keep_activities: [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 16, 17, 24]
+    # Column layout: timestamp, activity, hr, then 3×IMU blocks
+    # IMU order: hand(4-20), chest(21-37), ankle(38-54)
+    imu_columns:
+      hand:  [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+      chest: [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+      ankle: [37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53]
+
+  sisfall:
+    path: "SisFall/SisFall_dataset"
+    sampling_rate_hz: 200
+    # Sensor columns: [ADXL345 xyz, ITG3200 xyz, MMA8451Q xyz]
+    # Files starting with F* = fall, D* = activity of daily living
+    fall_prefix: "F"
+    adl_prefix: "D"
+    # High-risk ADL codes (stumble, fast bends, near-falls)
+    high_risk_adl: ["D11", "D15", "D16", "D18"]
+
+  ucihar:
+    path: "UCI-HAR/human+activity+recognition+using+smartphones/UCI HAR Dataset"
+    sampling_rate_hz: 50
+    # Used only for cross-dataset generalization benchmarking
+
+# ──────────────────────────────────────────────
+# Preprocessing
+# ──────────────────────────────────────────────
+preprocessing:
+  window_size_s: 2.0           # seconds
+  overlap_ratio: 0.5           # 50% overlap
+  resample_hz: 50              # all datasets resampled to common frequency
+  gravity_cutoff_hz: 0.3       # Butterworth low-pass for gravity separation
+  filter_order: 4
+  interpolate_missing: true
+  max_missing_ratio: 0.2       # drop window if >20% NaN before interpolation
+  scaler: "standard"           # standard | minmax | robust
+
+# ──────────────────────────────────────────────
+# Features
+# ──────────────────────────────────────────────
+features:
+  time_domain:
+    - mean
+    - std
+    - min
+    - max
+    - range
+    - rms
+    - skewness
+    - kurtosis
+    - zero_crossing_rate
+    - signal_magnitude_area
+    - correlation_xy
+    - correlation_xz
+    - correlation_yz
+  frequency_domain:
+    - spectral_energy
+    - dominant_freq
+    - spectral_entropy
+    - spectral_centroid
+    - spectral_rolloff
+    - band_power_0_2hz
+    - band_power_2_5hz
+    - band_power_5_10hz
+    - band_power_10_25hz
+
+# ──────────────────────────────────────────────
+# Risk labelling
+# ──────────────────────────────────────────────
+risk:
+  labels:
+    0: normal
+    1: high_risk
+    2: fall
+  # PAMAP2 activity IDs considered high-risk
+  pamap2_high_risk_ids: [12, 13]   # Nordic walking, rope jumping (high-impact)
+  # SisFall ADL codes mapped to high_risk
+  sisfall_high_risk_codes: ["D11", "D15", "D16", "D18"]
+  # Short-horizon look-ahead for risk predictor (in windows)
+  lookahead_windows: 3
+
+# ──────────────────────────────────────────────
+# Models
+# ──────────────────────────────────────────────
+models:
+  baseline:
+    n_estimators: 300
+    max_depth: 12
+    n_jobs: -1
+    class_weight: balanced
+
+  cnn1d:
+    in_channels: 6              # acc_xyz + gyro_xyz (primary IMU)
+    filters: [64, 128, 256]
+    kernel_size: 5
+    dropout: 0.3
+    num_classes: 3
+    fc_hidden: 128
+
+  tcn:
+    in_channels: 6
+    num_channels: [64, 128, 128, 64]
+    kernel_size: 3
+    dropout: 0.2
+    num_classes: 3
+
+  risk_head:
+    hidden: 64
+    dropout: 0.2
+    # binary: will_high_risk_occur_in_next_N_windows
+    output_dim: 1
+
+# ──────────────────────────────────────────────
+# Training
+# ──────────────────────────────────────────────
+training:
+  epochs: 50
+  batch_size: 64
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  scheduler: cosine             # cosine | step | none
+  patience: 10                  # early stopping
+  validation_strategy: loso     # loso = leave-one-subject-out
+  device: auto                  # auto | cpu | mps | cuda
+
+# ──────────────────────────────────────────────
+# Inference / Edge
+# ──────────────────────────────────────────────
+inference:
+  onnx_opset: 17
+  quantize: true
+  quantize_mode: dynamic        # dynamic | static
+  benchmark:
+    warmup_runs: 10
+    timing_runs: 100
+    input_shape: [1, 100, 6]    # batch=1, window_samples=100, channels=6
+
+# ──────────────────────────────────────────────
+# Alerting
+# ──────────────────────────────────────────────
+alerting:
+  high_risk_threshold: 0.65
+  fall_threshold: 0.80
+  consecutive_windows_required: 2
+  alert_cooldown_s: 10.0
+
+# ──────────────────────────────────────────────
+# Paths (output)
+# ──────────────────────────────────────────────
+paths:
+  processed_data: "data/processed"
+  features: "data/features"
+  models: "artifacts/models"
+  onnx: "artifacts/onnx"
+  reports: "artifacts/reports"
+  logs: "logs"
+
+# ──────────────────────────────────────────────
+# API
+# ──────────────────────────────────────────────
+api:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 1
+  model_path: "artifacts/onnx/tcn_quantized.onnx"
